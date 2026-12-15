@@ -327,6 +327,7 @@ const AUTO_MS = 1400;
 let queue = [], idx = 0, right = 0, wrong = 0, wrongList = [], responses = [];
 let answered = false, auto = true, timer = null, chapter = 'all', type = 'all', order = 'seq';
 let mode = 'quiz';
+let pendingNext = false;
 
 // ---------------- 存档 / 续答 ----------------
 const LS_LAST = 'sztiku_last_v1', LS_SAVES = 'sztiku_saves_v1', MAX_SAVES = 5;
@@ -368,6 +369,7 @@ function timeText(ts){
 function saveLast(){ const s = snapshot(); if (s) writeJSON(LS_LAST, s); }
 function clearLast(){ try { localStorage.removeItem(LS_LAST); } catch (e) {} }
 function restore(s){
+  pendingNext = false;
   moduleId = s.module || MODULES[0].id;
   chapter = s.chapter || 'all';
   type = s.type || 'all';
@@ -533,10 +535,22 @@ function hideNote(){
 function openNoteEdit(){
   const q = queue[idx];
   if (!q) return;
+  if (pendingNext){
+    clearTimeout(timer);
+    el('autoHint').textContent = '正在写备注，保存后再自动进入下一题…';
+  }
   el('noteview').classList.add('hidden');
   el('noteedit').classList.remove('hidden');
   el('noteInput').value = getNote(q.id);
   el('noteInput').focus();
+}
+function resumeAutoAfterNote(){
+  if (!el('noteedit').classList.contains('hidden')) return;
+  if (pendingNext && auto){
+    el('autoHint').textContent = '即将自动进入下一题…';
+    clearTimeout(timer);
+    timer = setTimeout(next, AUTO_MS);
+  }
 }
 function commitNote(){
   const q = queue[idx];
@@ -545,6 +559,7 @@ function commitNote(){
   saveNote(q.id, text);
   renderNote(q);
   toast(text ? '备注已保存' : '备注已删除');
+  resumeAutoAfterNote();
 }
 function updateTaskBadge(){
   const b = el('planBadge');
@@ -745,6 +760,7 @@ function setChips(container, attr, value){
   });
 }
 function build(items){
+  pendingNext = false;
   queue = order === 'rand' ? shuffle(items.slice()) : items.slice();
   idx = 0; right = 0; wrong = 0; wrongList = []; responses = new Array(queue.length).fill(null);
   el('start').classList.add('hidden');
@@ -876,6 +892,7 @@ function submit(picked){
   if (auto){
     el('autoHint').textContent = '即将自动进入下一题…';
     timer = setTimeout(next, AUTO_MS);
+    pendingNext = true;
   }
   saveLast();
 }
@@ -901,6 +918,7 @@ function assessStudy(ok){
   if (auto){
     el('autoHint').textContent = '即将自动进入下一题…';
     timer = setTimeout(next, AUTO_MS);
+    pendingNext = true;
   }
   saveLast();
 }
@@ -913,12 +931,14 @@ function submitMulti(){
 }
 function next(){
   clearTimeout(timer);
+  pendingNext = false;
   if (idx >= queue.length - 1){ finish(); return; }
   idx++; render();
   saveLast();
 }
 function prev(){
   clearTimeout(timer);
+  pendingNext = false;
   if (idx > 0){ idx--; render(); }
   saveLast();
 }
@@ -929,6 +949,7 @@ function jumpTo(){
     return;
   }
   clearTimeout(timer);
+  pendingNext = false;
   idx = n - 1;
   render();
   el('jumpInput').value = '';
@@ -936,6 +957,7 @@ function jumpTo(){
 }
 function finish(){
   clearTimeout(timer);
+  pendingNext = false;
   clearLast();
   el('quiz').classList.add('hidden');
   el('result').classList.remove('hidden');
@@ -1229,13 +1251,17 @@ el('knowBtn').addEventListener('click', function(){ assessStudy(true); });
 el('dontBtn').addEventListener('click', function(){ assessStudy(false); });
 el('noteEditBtn').addEventListener('click', openNoteEdit);
 el('noteSaveBtn').addEventListener('click', commitNote);
-el('noteCancelBtn').addEventListener('click', function(){ if (queue[idx]) renderNote(queue[idx]); });
+el('noteCancelBtn').addEventListener('click', function(){
+  if (queue[idx]) renderNote(queue[idx]);
+  resumeAutoAfterNote();
+});
 el('noteDelBtn').addEventListener('click', function(){
   const q = queue[idx];
   if (!q) return;
   saveNote(q.id, '');
   renderNote(q);
   toast('备注已删除');
+  resumeAutoAfterNote();
 });
 el('noteInput').addEventListener('keydown', function(e){
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); commitNote(); }
@@ -1260,8 +1286,17 @@ el('nextBtn').addEventListener('click', function(){
 el('autoBtn').addEventListener('click', function(){
   auto = !auto;
   el('autoBtn').textContent = auto ? '暂停自动跳转' : '开启自动跳转';
-  if (auto && answered){ el('autoHint').textContent = '即将自动进入下一题…'; timer = setTimeout(next, AUTO_MS); }
-  else { clearTimeout(timer); el('autoHint').textContent = '已暂停自动跳转。'; }
+  if (auto && answered){
+    pendingNext = true;
+    if (!el('noteedit').classList.contains('hidden')){
+      el('autoHint').textContent = '正在写备注，保存后再自动进入下一题…';
+    } else {
+      el('autoHint').textContent = '即将自动进入下一题…';
+      clearTimeout(timer);
+      timer = setTimeout(next, AUTO_MS);
+    }
+  }
+  else { clearTimeout(timer); pendingNext = false; el('autoHint').textContent = '已暂停自动跳转。'; }
 });
 document.addEventListener('keydown', function(e){
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
