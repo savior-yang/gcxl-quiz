@@ -92,6 +92,16 @@ mark{background:#ffe58a;color:#3a2a00;padding:0 1px;border-radius:2px}
 .miniinput:focus{outline:none;border-color:var(--primary);background:var(--accent)}
 .checkline{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:14px;color:var(--muted)}
 .checkline input{width:16px;height:16px;accent-color:var(--primary)}
+.notebox{border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin-top:10px;background:var(--accent)}
+.noteview{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap}
+.notelabel{font-size:12.5px;color:var(--muted);flex:0 0 auto;padding-top:2px}
+.notetext{flex:1 1 200px;font-size:15px;line-height:1.65;white-space:pre-wrap;word-break:break-word}
+.notetext.empty{color:var(--muted);font-size:13.5px}
+.noteacts{display:flex;gap:6px}
+.noteacts .btn{padding:3px 10px;font-size:13px}
+#noteInput{width:100%;border:1px solid var(--line);border-radius:9px;padding:8px 10px;
+  font:inherit;font-size:15px;line-height:1.6;background:var(--card);color:var(--fg);resize:vertical}
+#noteInput:focus{outline:none;border-color:var(--primary)}
 .fb{margin-top:16px;display:none;align-items:flex-start;gap:12px;font-size:16px}
 .fb.show{display:flex}
 .fb .badge{flex:0 0 auto;border-radius:8px;padding:3px 11px;font-weight:600;font-size:15px}
@@ -251,6 +261,23 @@ footer{margin-top:22px;color:var(--muted);font-size:13px}
     <div class="fb" id="fb" role="status" aria-live="polite">
       <span class="badge" id="fbBadge"></span>
       <span class="txt" id="fbText"></span>
+    </div>
+    <div class="notebox hidden" id="notebox">
+      <div class="noteview" id="noteview">
+        <span class="notelabel">我的备注</span>
+        <span class="notetext" id="notetext"></span>
+        <span class="noteacts">
+          <button class="btn" id="noteEditBtn" type="button">添加备注</button>
+          <button class="btn hidden" id="noteDelBtn" type="button">删除</button>
+        </span>
+      </div>
+      <div class="noteedit hidden" id="noteedit">
+        <textarea id="noteInput" rows="2" placeholder="写一句帮助记忆的要点，答完这道题的时候会一直显示…"></textarea>
+        <div class="row" style="margin-top:6px">
+          <button class="btn primary" id="noteSaveBtn" type="button">保存备注</button>
+          <button class="btn" id="noteCancelBtn" type="button">取消</button>
+        </div>
+      </div>
     </div>
     <div class="next">
       <span class="hint" id="autoHint"></span>
@@ -473,6 +500,51 @@ function taskStats(){
     if (h) seen++;
   });
   return { total: total, done: done, c: c, w: w, seen: seen };
+}
+// ---------------- 备注 ----------------
+const LS_NOTES = 'sztiku_notes_v1';
+function getNotes(){
+  const n = readJSON(LS_NOTES, {});
+  return (n && typeof n === 'object') ? n : {};
+}
+function getNote(id){ return getNotes()[id] || ''; }
+function saveNote(id, text){
+  const n = getNotes();
+  if (text){ n[id] = text; } else { delete n[id]; }
+  writeJSON(LS_NOTES, n);
+}
+function renderNote(q){
+  if (!q) return;
+  const box = el('notebox');
+  box.classList.remove('hidden');
+  const note = getNote(q.id);
+  el('noteview').classList.remove('hidden');
+  el('noteedit').classList.add('hidden');
+  el('notetext').textContent = note || '还没有备注，可以写一句帮助记忆的要点。';
+  el('notetext').className = 'notetext' + (note ? '' : ' empty');
+  el('noteEditBtn').textContent = note ? '编辑' : '添加备注';
+  el('noteDelBtn').classList.toggle('hidden', !note);
+}
+function hideNote(){
+  el('notebox').classList.add('hidden');
+  el('noteview').classList.remove('hidden');
+  el('noteedit').classList.add('hidden');
+}
+function openNoteEdit(){
+  const q = queue[idx];
+  if (!q) return;
+  el('noteview').classList.add('hidden');
+  el('noteedit').classList.remove('hidden');
+  el('noteInput').value = getNote(q.id);
+  el('noteInput').focus();
+}
+function commitNote(){
+  const q = queue[idx];
+  if (!q) return;
+  const text = el('noteInput').value.trim();
+  saveNote(q.id, text);
+  renderNote(q);
+  toast(text ? '备注已保存' : '备注已删除');
 }
 function updateTaskBadge(){
   const b = el('planBadge');
@@ -697,6 +769,7 @@ function render(){
   updateTaskBadge();
   const fb = el('fb'); fb.className = 'fb';
   el('fbBadge').textContent = ''; el('fbText').textContent = '';
+  hideNote();
   el('autoHint').textContent = '';
   el('prevBtn').disabled = (idx === 0);
   const study = (mode === 'study');
@@ -748,6 +821,7 @@ function render(){
       f.className = 'fb show ' + (resp.ok ? 'good' : 'bad');
       el('fbBadge').textContent = resp.ok ? '记住了' : '没记住';
       el('fbText').textContent = resp.ok ? '' : '已加入错题，结果页可以回看。';
+      renderNote(q);
     }
   } else if (resp) paint(q, resp);
   updateBar();
@@ -771,6 +845,7 @@ function paint(q, resp){
     ? ('回答正确，答案 ' + q.answer.split('').join('、'))
     : ('正确答案是 ' + answerText(q));
   el('stats').textContent = '正确 ' + right + ' · 错误 ' + wrong;
+  renderNote(q);
 }
 function answerText(q){
   if (q.type === 'judge') return q.answer === '是' ? '是（正确）' : '否（错误）';
@@ -820,6 +895,7 @@ function assessStudy(ok){
   el('fbBadge').textContent = ok ? '记住了' : '没记住';
   el('fbText').textContent = ok ? '' : '已加入错题，结果页可以回看。';
   el('stats').textContent = '正确 ' + right + ' · 错误 ' + wrong;
+  renderNote(q);
   el('nextBtn').textContent = idx === queue.length - 1 ? '查看结果' : '下一题';
   updateBar();
   if (auto){
@@ -1151,6 +1227,19 @@ fillPickChapters();
 renderTask();
 el('knowBtn').addEventListener('click', function(){ assessStudy(true); });
 el('dontBtn').addEventListener('click', function(){ assessStudy(false); });
+el('noteEditBtn').addEventListener('click', openNoteEdit);
+el('noteSaveBtn').addEventListener('click', commitNote);
+el('noteCancelBtn').addEventListener('click', function(){ if (queue[idx]) renderNote(queue[idx]); });
+el('noteDelBtn').addEventListener('click', function(){
+  const q = queue[idx];
+  if (!q) return;
+  saveNote(q.id, '');
+  renderNote(q);
+  toast('备注已删除');
+});
+el('noteInput').addEventListener('keydown', function(e){
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); commitNote(); }
+});
 el('saveBtn').addEventListener('click', saveArchive);
 el('exitBtn').addEventListener('click', function(){
   saveLast();
