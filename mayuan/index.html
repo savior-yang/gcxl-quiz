@@ -92,6 +92,7 @@ mark{background:#ffe58a;color:#3a2a00;padding:0 1px;border-radius:2px}
 .miniinput:focus{outline:none;border-color:var(--primary);background:var(--accent)}
 .checkline{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:14px;color:var(--muted)}
 .checkline input{width:16px;height:16px;accent-color:var(--primary)}
+a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .notebox{border:1px dashed var(--line);border-radius:10px;padding:10px 12px;margin-top:10px;background:var(--accent)}
 .noteview{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap}
 .notelabel{font-size:12.5px;color:var(--muted);flex:0 0 auto;padding-top:2px}
@@ -224,6 +225,13 @@ footer{margin-top:22px;color:var(--muted);font-size:13px}
       <div class="hint">我的存档（最多 5 个）</div>
       <div class="saves" id="savesList"></div>
       <div class="hint" id="savesMeta" style="margin-top:8px"></div>
+    </div>
+    <div class="group">
+      <div class="hint">配套文档：题目与答案对照 PDF（点击在线查看或下载）</div>
+      <div class="row" style="margin-top:8px">
+        <a class="btn" href="https://savior-yang.github.io/gcxl-quiz/files/mayuan_qa.pdf" target="_blank" rel="noopener">马克思主义基本原理 · 题目与答案对照（141 页）</a>
+        <a class="btn" href="https://savior-yang.github.io/gcxl-quiz/files/history_qa.pdf" target="_blank" rel="noopener">中国近现代史 · 题目与答案对照（第一至十章，98 页）</a>
+      </div>
     </div>
     <div class="row">
       <button class="btn primary" id="startBtn" type="button">开始答题</button>
