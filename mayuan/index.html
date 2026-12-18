@@ -237,6 +237,28 @@ footer{margin-top:22px;color:var(--muted);font-size:13px}
       <div id="notesList" class="results hidden" style="max-height:260px"></div>
     </div>
     <div class="group">
+      <div class="hint">我的收藏（答题时点工具栏“☆ 收藏”即可加入，可随时练习）</div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn primary" id="favPracticeBtn" type="button">练习收藏</button>
+        <button class="btn" id="favClearBtn" type="button">清空收藏</button>
+        <span class="hint" id="favMeta"></span>
+      </div>
+      <div id="favList" class="results hidden" style="max-height:260px"></div>
+    </div>
+    <div class="group">
+      <div class="hint">云同步：把备注、收藏、答题历史、存档、任务自动存到云端，换设备或清缓存不丢</div>
+      <div class="row" style="margin-top:8px">
+        <input id="cloudCode" class="miniinput" placeholder="云档案号（连接已有档案时填）" style="flex:1 1 200px">
+        <button class="btn primary" id="cloudConnectBtn" type="button">连接并同步</button>
+        <button class="btn" id="cloudNowBtn" type="button">立即同步</button>
+        <button class="btn" id="cloudOffBtn" type="button">断开</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn" id="cloudCreateBtn" type="button">创建云档案（不用注册）</button>
+      </div>
+      <div id="cloudMeta" class="hint" style="margin-top:6px"></div>
+    </div>
+    <div class="group">
       <div class="hint">配套文档：题目与答案对照 PDF（点击在线查看或下载）</div>
       <div class="row" style="margin-top:8px">
         <a class="btn" href="https://savior-yang.github.io/gcxl-quiz/files/mayuan_qa.pdf" target="_blank" rel="noopener">马克思主义基本原理 · 题目与答案对照（141 页）</a>
@@ -263,6 +285,7 @@ footer{margin-top:22px;color:var(--muted);font-size:13px}
         <button class="btn" id="jumpBtn" type="button">跳转</button>
       </span>
       <span class="spacer"></span>
+      <button class="btn" id="favBtn" type="button">☆ 收藏</button>
       <button class="btn" id="saveBtn" type="button">存档</button>
       <button class="btn" id="exitBtn" type="button">退出答题</button>
     </div>
@@ -384,8 +407,8 @@ function timeText(ts){
   const p = function(n){ return (n < 10 ? '0' : '') + n; };
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
-function saveLast(){ const s = snapshot(); if (s) writeJSON(LS_LAST, s); }
-function clearLast(){ try { localStorage.removeItem(LS_LAST); } catch (e) {} }
+function saveLast(){ const s = snapshot(); if (s){ writeJSON(LS_LAST, s); cloudPushSoon(); } }
+function clearLast(){ try { localStorage.removeItem(LS_LAST); } catch (e) {} cloudPushSoon(); }
 function restore(s){
   pendingNext = false;
   moduleId = s.module || MODULES[0].id;
@@ -464,6 +487,7 @@ function saveArchive(){
   }
   saves.push(snapshot());
   writeJSON(LS_SAVES, saves);
+  cloudPushSoon();
   renderSaves();
   toast('已存档（' + saves.length + '/' + MAX_SAVES + '）');
 }
@@ -486,7 +510,7 @@ function getTask(){
   if (changed) saveTaskObj(t);
   return t;
 }
-function saveTaskObj(t){ t.updated = Date.now(); writeJSON(LS_TASK, t); }
+function saveTaskObj(t){ t.updated = Date.now(); writeJSON(LS_TASK, t); cloudPushSoon(); }
 function getHist(){
   const h = readJSON(LS_HIST, {});
   return (h && typeof h === 'object') ? h : {};
@@ -499,6 +523,7 @@ function recordHist(id, ok){
   e.last = Date.now();
   h[id] = e;
   writeJSON(LS_HIST, h);
+  cloudPushSoon();
 }
 function allById(){
   const map = {};
@@ -532,6 +557,7 @@ function saveNote(id, text){
   const n = getNotes();
   if (text){ n[id] = text; } else { delete n[id]; }
   writeJSON(LS_NOTES, n);
+  cloudPushSoon();
 }
 function renderNote(q){
   if (!q) return;
@@ -651,6 +677,7 @@ function importNotesFile(file){
         if (typeof incoming[id] === 'string'){ cur[id] = incoming[id]; added++; }
       });
       writeJSON(LS_NOTES, cur);
+      cloudPushSoon();
       renderNotes();
       toast('已导入 ' + added + ' 条备注');
     } catch (e) {
@@ -659,6 +686,273 @@ function importNotesFile(file){
   };
   reader.readAsText(file);
 }
+// ---------------- 收藏 ----------------
+const LS_FAVS = 'sztiku_favs_v1';
+function getFavs(){
+  const a = readJSON(LS_FAVS, []);
+  return Array.isArray(a) ? a : [];
+}
+function isFav(id){ return getFavs().indexOf(id) >= 0; }
+function setFav(id, on){
+  let a = getFavs();
+  if (on){ if (a.indexOf(id) < 0) a.unshift(id); }
+  else { a = a.filter(function(x){ return x !== id; }); }
+  writeJSON(LS_FAVS, a);
+  cloudPushSoon();
+}
+function updateFavBtn(){
+  const q = queue[idx];
+  const b = el('favBtn');
+  if (!q){ b.textContent = '☆ 收藏'; b.classList.remove('primary'); return; }
+  const f = isFav(q.id);
+  b.textContent = f ? '★ 已收藏' : '☆ 收藏';
+  b.classList.toggle('primary', f);
+}
+function toggleFav(){
+  const q = queue[idx];
+  if (!q) return;
+  const on = !isFav(q.id);
+  setFav(q.id, on);
+  updateFavBtn();
+  renderFavs();
+  toast(on ? '已收藏，可在开始页“我的收藏”里查看' : '已取消收藏');
+}
+function renderFavs(){
+  const favs = getFavs();
+  const byId = allById();
+  const items = favs.map(function(id){ return byId[id]; }).filter(Boolean);
+  el('favMeta').textContent = items.length ? ('共 ' + items.length + ' 题') : '还没有收藏：答题时点工具栏“☆ 收藏”即可加入。';
+  const box = el('favList');
+  box.innerHTML = '';
+  if (!items.length){ box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  items.forEach(function(q){
+    const row = document.createElement('div');
+    row.className = 'sr';
+    row.style.cursor = 'default';
+    const m = document.createElement('div');
+    m.className = 'm';
+    m.textContent = modLabel(q) + ' · ' + q.chapter + ' · ' + TYPE_NAME[q.type];
+    const t = document.createElement('div');
+    t.className = 't';
+    t.textContent = q.stem.length > 70 ? q.stem.slice(0, 70) + '…' : q.stem;
+    row.appendChild(m); row.appendChild(t);
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'btn';
+    del.style.padding = '3px 10px';
+    del.style.fontSize = '13px';
+    del.textContent = '取消收藏';
+    del.addEventListener('click', function(){
+      setFav(q.id, false);
+      renderFavs();
+      updateFavBtn();
+      toast('已取消收藏');
+    });
+    row.appendChild(del);
+    box.appendChild(row);
+  });
+}
+function practiceFavs(){
+  const byId = allById();
+  const items = getFavs().map(function(id){ return byId[id]; }).filter(Boolean);
+  if (!items.length){ toast('还没有收藏题目'); return; }
+  isTaskSession = false;
+  updateTaskBadge();
+  build(items);
+}
+function clearFavs(){
+  if (!getFavs().length) return;
+  if (!confirm('确定清空全部收藏吗？')) return;
+  writeJSON(LS_FAVS, []);
+  cloudPushSoon();
+  renderFavs();
+  updateFavBtn();
+  toast('已清空收藏');
+}
+
+// ---------------- 云同步（kvdb.io 公共桶 + 随机云档案号） ----------------
+const LS_CLOUD = 'sztiku_cloud_v1', LS_CLOUD_META = 'sztiku_cloud_meta_v1';
+const KV_BASE = 'https://kvdb.io/ShZKsVxhVuHfuVjea1Nzja/';
+let cloudTimer = null, cloudBusy = false, cloudAgain = false;
+function cloudCfg(){ return readJSON(LS_CLOUD, null); }
+function cloudKey(code, suffix){ return KV_BASE + 'u_' + code + '_' + suffix; }
+function b64encode(u8){
+  let s = '';
+  for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+  return btoa(s);
+}
+function b64decode(str){
+  const bin = atob(str);
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return u8;
+}
+async function gzipB64(text){
+  if (typeof CompressionStream !== 'undefined'){
+    try {
+      const cs = new CompressionStream('gzip');
+      const stream = new Blob([text]).stream().pipeThrough(cs);
+      const buf = await new Response(stream).arrayBuffer();
+      return 'gz1:' + b64encode(new Uint8Array(buf));
+    } catch (e) {}
+  }
+  return 'b64:' + b64encode(new TextEncoder().encode(text));
+}
+async function gunzipB64(s){
+  let tag = 'raw', rest = s;
+  if (s.slice(0, 4) === 'gz1:'){ tag = 'gz'; rest = s.slice(4); }
+  else if (s.slice(0, 3) === 'gz:'){ tag = 'gz'; rest = s.slice(3); }
+  else if (s.slice(0, 4) === 'b64:'){ tag = 'b64'; rest = s.slice(4); }
+  const bytes = b64decode(rest);
+  if (tag === 'gz' && typeof DecompressionStream !== 'undefined'){
+    const ds = new DecompressionStream('gzip');
+    const stream = new Blob([bytes]).stream().pipeThrough(ds);
+    return await new Response(stream).text();
+  }
+  return new TextDecoder().decode(bytes);
+}
+function localBundle(){
+  return { v: 1, updatedAt: Date.now(), notes: getNotes(), favs: getFavs(), hist: getHist(),
+           saves: getSaves(), task: getTask(), last: readJSON(LS_LAST, null) };
+}
+function applyBundle(b){
+  if (b.notes) writeJSON(LS_NOTES, b.notes);
+  if (Array.isArray(b.favs)) writeJSON(LS_FAVS, b.favs);
+  if (b.hist) writeJSON(LS_HIST, b.hist);
+  if (Array.isArray(b.saves)) writeJSON(LS_SAVES, b.saves);
+  if (b.task) writeJSON(LS_TASK, b.task);
+  writeJSON(LS_LAST, b.last || null);
+}
+function mergeBundles(local, cloud){
+  const out = {};
+  out.notes = Object.assign({}, cloud.notes || {}, local.notes || {});
+  const favs = (cloud.favs || []).concat(local.favs || []);
+  out.favs = favs.filter(function(x, i){ return favs.indexOf(x) === i; });
+  out.hist = {};
+  const ids = {};
+  Object.keys(cloud.hist || {}).forEach(function(k){ ids[k] = 1; });
+  Object.keys(local.hist || {}).forEach(function(k){ ids[k] = 1; });
+  Object.keys(ids).forEach(function(id){
+    const a = (cloud.hist || {})[id] || {}, b = (local.hist || {})[id] || {};
+    const later = ((b.last || 0) >= (a.last || 0)) ? b : a;
+    out.hist[id] = { c: Math.max(a.c || 0, b.c || 0), w: Math.max(a.w || 0, b.w || 0),
+                     lastOk: !!later.lastOk, last: later.last || 0 };
+  });
+  out.saves = [];
+  const seen = {};
+  (cloud.saves || []).concat(local.saves || []).sort(function(x, y){ return (y.at || 0) - (x.at || 0); }).forEach(function(s){
+    const key = (s.at || 0) + '|' + s.module + '|' + s.chapter + '|' + s.type + '|' + s.idx + '|' + (s.ids || []).length;
+    if (!seen[key]){ seen[key] = 1; out.saves.push(s); }
+  });
+  out.saves = out.saves.slice(0, MAX_SAVES);
+  const lt = local.task || null, ct = cloud.task || null;
+  out.task = (lt && ct) ? (((lt.updated || 0) >= (ct.updated || 0)) ? lt : ct) : (lt || ct);
+  const ll = local.last || null, cl = cloud.last || null;
+  out.last = (ll && cl) ? (((ll.at || 0) >= (cl.at || 0)) ? ll : cl) : (ll || cl);
+  return out;
+}
+async function cloudWrite(code, bundle){
+  const packed = await gzipB64(JSON.stringify(bundle));
+  const CH = 12000;
+  const n = Math.ceil(packed.length / CH);
+  const hdr = { 'Content-Type': 'text/plain;charset=utf-8' };
+  for (let i = 0; i < n; i++){
+    const r = await fetch(cloudKey(code, 'd' + i), { method: 'POST', headers: hdr, body: packed.slice(i * CH, (i + 1) * CH) });
+    if (!r.ok) throw new Error('chunk ' + i);
+  }
+  const r = await fetch(cloudKey(code, 'meta'), { method: 'POST', headers: hdr, body: JSON.stringify({ n: n, at: Date.now() }) });
+  if (!r.ok) throw new Error('meta');
+}
+async function cloudRead(code){
+  try {
+    const rm = await fetch(cloudKey(code, 'meta') + '?t=' + Date.now());
+    if (!rm.ok) return null;
+    const meta = JSON.parse(await rm.text());
+    if (!meta || !meta.n) return null;
+    let packed = '';
+    for (let i = 0; i < meta.n; i++){
+      const r = await fetch(cloudKey(code, 'd' + i) + '?t=' + Date.now());
+      if (!r.ok) return null;
+      packed += await r.text();
+    }
+    return JSON.parse(await gunzipB64(packed));
+  } catch (e) { return null; }
+}
+function refreshAfterCloud(){
+  try { renderNotes(); renderFavs(); renderSaves(); renderTask(); fillPickChapters(); updatePickMeta(); cloudMeta(); } catch (e) {}
+}
+function cloudMeta(){
+  const c = cloudCfg();
+  const m = readJSON(LS_CLOUD_META, null);
+  const t = el('cloudMeta');
+  if (!c || !c.code){
+    t.textContent = '未连接云档案。首次使用点“创建云档案（不用注册）”会得到一个云档案号；其他设备填入同一档案号 → “连接并同步”。';
+    return;
+  }
+  t.textContent = '已连接云档案：' + c.code + (m && m.lastSync ? (' · 上次同步 ' + timeText(m.lastSync)) : ' · 尚未同步')
+    + ' · 自动同步备注/收藏/历史/存档/任务（免费云端：建议至少每月打开一次自动续期）';
+  el('cloudCode').value = c.code;
+}
+async function cloudSync(silent){
+  const c = cloudCfg();
+  if (!c || !c.code){ if (!silent) toast('请先创建或连接云档案'); return false; }
+  if (cloudBusy){ cloudAgain = true; return false; }
+  cloudBusy = true;
+  try {
+    const cloud = await cloudRead(c.code);
+    const local = localBundle();
+    const merged = cloud ? mergeBundles(local, cloud) : local;
+    applyBundle(merged);
+    merged.updatedAt = Date.now();
+    await cloudWrite(c.code, merged);
+    writeJSON(LS_CLOUD_META, { lastSync: Date.now() });
+    refreshAfterCloud();
+    if (!silent) toast(cloud ? '云同步完成' : '已把本机数据上传到云端');
+    return true;
+  } catch (e) {
+    if (!silent) toast('云同步失败：网络不通或档案号不对');
+    return false;
+  } finally {
+    cloudBusy = false;
+    if (cloudAgain){ cloudAgain = false; cloudSync(true); }
+  }
+}
+function cloudPushSoon(){
+  const c = cloudCfg();
+  if (!c || !c.code) return;
+  clearTimeout(cloudTimer);
+  cloudTimer = setTimeout(function(){ cloudSync(true); }, 6000);
+}
+async function cloudCreate(){
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 10; i++) code += chars.charAt(Math.floor(Math.random() * chars.length));
+  try {
+    const exists = await cloudRead(code);
+    if (exists) throw new Error('collision');
+    writeJSON(LS_CLOUD, { code: code });
+    el('cloudCode').value = code;
+    cloudMeta();
+    await cloudSync(false);
+    toast('已创建云档案：' + code + '（记下这个号，其他设备输入它即可同步）');
+  } catch (e) { toast('创建云档案失败，请检查网络'); }
+}
+function cloudConnect(){
+  let code = (el('cloudCode').value || '').replace(/[\s\-]/g, '').toUpperCase();
+  if (!code){ toast('请输入云档案号'); return; }
+  writeJSON(LS_CLOUD, { code: code });
+  cloudMeta();
+  cloudSync(false);
+}
+function cloudDisconnect(){
+  if (!cloudCfg()){ toast('尚未连接云档案'); return; }
+  if (!confirm('断开后本机数据仍保留，但不再自动同步到云端。确定断开吗？')) return;
+  try { localStorage.removeItem(LS_CLOUD); } catch (e) {}
+  cloudMeta();
+  toast('已断开云同步（云端数据仍在）');
+}
+
 function updateTaskBadge(){
   const b = el('planBadge');
   if (isTaskSession){
@@ -825,6 +1119,7 @@ function clearTask(){
   if (!getTask().ids.length) return;
   if (!confirm('确定清空当前任务吗？（答题历史会保留）')) return;
   writeJSON(LS_TASK, { ids: [], done: {}, created: Date.now(), updated: Date.now() });
+  cloudPushSoon();
   isTaskSession = false;
   renderTask();
   updateTaskBadge();
@@ -877,6 +1172,7 @@ function render(){
   el('qno').textContent = '第 ' + (idx + 1) + ' / ' + queue.length + ' 题';
   el('stats').textContent = '正确 ' + right + ' · 错误 ' + wrong;
   el('stem').textContent = q.stem;
+  updateFavBtn();
   const ji = el('jumpInput');
   ji.max = queue.length;
   ji.placeholder = '1-' + queue.length;
@@ -935,8 +1231,8 @@ function render(){
       f.className = 'fb show ' + (resp.ok ? 'good' : 'bad');
       el('fbBadge').textContent = resp.ok ? '记住了' : '没记住';
       el('fbText').textContent = resp.ok ? '' : '已加入错题，结果页可以回看。';
-      renderNote(q);
     }
+    renderNote(q);
   } else if (resp) paint(q, resp);
   updateBar();
 }
@@ -1332,6 +1628,7 @@ el('homeBtn').addEventListener('click', function(){
   el('counter').textContent = '';
   el('bar').firstElementChild.style.width = '0';
   renderNotes();
+  renderFavs();
 });
 el('wrongBtn').addEventListener('click', function(){ if (wrongList.length){ isTaskSession = false; updateTaskBadge(); build(wrongList.slice()); } });
 el('prevBtn').addEventListener('click', prev);
@@ -1373,6 +1670,16 @@ el('notesImportFile').addEventListener('change', function(e){
   e.target.value = '';
 });
 renderNotes();
+renderFavs();
+cloudMeta();
+el('favBtn').addEventListener('click', toggleFav);
+el('favPracticeBtn').addEventListener('click', practiceFavs);
+el('favClearBtn').addEventListener('click', clearFavs);
+el('cloudCreateBtn').addEventListener('click', cloudCreate);
+el('cloudConnectBtn').addEventListener('click', cloudConnect);
+el('cloudNowBtn').addEventListener('click', function(){ cloudSync(false); });
+el('cloudOffBtn').addEventListener('click', cloudDisconnect);
+if (cloudCfg() && cloudCfg().code){ setTimeout(function(){ cloudSync(true); }, 1500); }
 el('saveBtn').addEventListener('click', saveArchive);
 el('exitBtn').addEventListener('click', function(){
   saveLast();
@@ -1384,6 +1691,8 @@ el('exitBtn').addEventListener('click', function(){
   el('bar').firstElementChild.style.width = '0';
   renderSaves();
   renderNotes();
+  renderFavs();
+  updateFavBtn();
   toast('已保存进度，下次可继续');
 });
 el('nextBtn').addEventListener('click', function(){
