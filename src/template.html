@@ -232,7 +232,7 @@ footer{margin-top:22px;color:var(--muted);font-size:13px}
         <button class="btn" id="notesExportBtn" type="button">导出备注</button>
         <button class="btn" id="notesImportBtn" type="button">导入备注</button>
         <input id="notesImportFile" type="file" accept=".json,application/json" class="hidden">
-        <button class="btn primary" id="sujiNotesBtn" type="button">一键导入马原速记备注（1104 条）</button>
+        <button class="btn primary" id="sujiNotesBtn" type="button">一键导入马原逐题解析（1104 条）</button>
         <span class="hint" id="notesMeta"></span>
       </div>
       <div id="notesList" class="results hidden" style="max-height:260px"></div>
@@ -263,6 +263,7 @@ footer{margin-top:22px;color:var(--muted);font-size:13px}
       <div class="hint">配套文档：题目与答案对照 PDF（点击在线查看或下载）</div>
       <div class="row" style="margin-top:8px">
         <a class="btn" href="https://savior-yang.github.io/gcxl-quiz/files/mayuan_qa.pdf" target="_blank" rel="noopener">马克思主义基本原理 · 题目与答案对照（141 页）</a>
+        <a class="btn" href="https://savior-yang.github.io/gcxl-quiz/files/mayuan_jiexi.pdf" target="_blank" rel="noopener">马克思主义基本原理 · 逐题解析版（201 页）</a>
         <a class="btn" href="https://savior-yang.github.io/gcxl-quiz/files/history_qa.pdf" target="_blank" rel="noopener">中国近现代史 · 题目与答案对照（第一至十章，98 页）</a>
       </div>
     </div>
@@ -698,15 +699,16 @@ async function importSujiNotes(){
     const ids = Object.keys(incoming || {});
     if (!ids.length) throw new Error('empty');
     const notes = getNotes();
-    let add = 0, keep = 0;
+    let upd = 0;
     ids.forEach(function(id){
       if (typeof incoming[id] !== 'string' || !incoming[id]) return;
-      if (notes[id]){ keep++; } else { notes[id] = incoming[id]; add++; }
+      notes[id] = incoming[id];
+      upd++;
     });
     writeJSON(LS_NOTES, notes);
     renderNotes();
     cloudPushSoon();
-    toast('已导入速记备注 ' + add + ' 条' + (keep ? '（保留你已写的 ' + keep + ' 条）' : ''));
+    toast('已导入逐题解析备注 ' + upd + ' 条（已覆盖原有马原备注）');
   } catch (e) {
     toast('导入速记备注失败，请检查网络');
   } finally {
