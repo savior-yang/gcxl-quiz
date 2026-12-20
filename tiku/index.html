@@ -232,6 +232,7 @@ footer{margin-top:22px;color:var(--muted);font-size:13px}
         <button class="btn" id="notesExportBtn" type="button">导出备注</button>
         <button class="btn" id="notesImportBtn" type="button">导入备注</button>
         <input id="notesImportFile" type="file" accept=".json,application/json" class="hidden">
+        <button class="btn primary" id="sujiNotesBtn" type="button">一键导入马原速记备注（1104 条）</button>
         <span class="hint" id="notesMeta"></span>
       </div>
       <div id="notesList" class="results hidden" style="max-height:260px"></div>
@@ -685,6 +686,32 @@ function importNotesFile(file){
     }
   };
   reader.readAsText(file);
+}
+async function importSujiNotes(){
+  const btn = el('sujiNotesBtn');
+  btn.disabled = true;
+  try {
+    const r = await fetch('https://savior-yang.github.io/gcxl-quiz/files/mayuan_notes.json?t=' + Date.now());
+    if (!r.ok) throw new Error('http');
+    const data = await r.json();
+    const incoming = (data && data.notes) ? data.notes : data;
+    const ids = Object.keys(incoming || {});
+    if (!ids.length) throw new Error('empty');
+    const notes = getNotes();
+    let add = 0, keep = 0;
+    ids.forEach(function(id){
+      if (typeof incoming[id] !== 'string' || !incoming[id]) return;
+      if (notes[id]){ keep++; } else { notes[id] = incoming[id]; add++; }
+    });
+    writeJSON(LS_NOTES, notes);
+    renderNotes();
+    cloudPushSoon();
+    toast('已导入速记备注 ' + add + ' 条' + (keep ? '（保留你已写的 ' + keep + ' 条）' : ''));
+  } catch (e) {
+    toast('导入速记备注失败，请检查网络');
+  } finally {
+    btn.disabled = false;
+  }
 }
 // ---------------- 收藏 ----------------
 const LS_FAVS = 'sztiku_favs_v1';
@@ -1664,6 +1691,7 @@ el('noteInput').addEventListener('keydown', function(e){
 });
 el('notesExportBtn').addEventListener('click', exportNotes);
 el('notesImportBtn').addEventListener('click', function(){ el('notesImportFile').click(); });
+el('sujiNotesBtn').addEventListener('click', importSujiNotes);
 el('notesImportFile').addEventListener('change', function(e){
   const f = e.target.files && e.target.files[0];
   if (f) importNotesFile(f);
