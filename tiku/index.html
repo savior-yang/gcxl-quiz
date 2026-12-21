@@ -140,7 +140,7 @@ footer{margin-top:22px;color:var(--muted);font-size:13px}
   .next .row .btn{width:100%;padding:11px 10px}
   .next .row #nextBtn{grid-column:1 / -1}
   .pickrow{flex-wrap:wrap}
-  .pickrow #pickChapter{flex:1 1 100%}
+  .pickrow #pickType{flex:1 1 100%}
   .pickrow #pickStart,.pickrow #pickEnd{flex:1 1 38%}
   .pickrow #addRangeBtn{flex:1 1 100%;white-space:nowrap}
 }
@@ -201,13 +201,13 @@ footer{margin-top:22px;color:var(--muted);font-size:13px}
       </div>
     </div>
     <div class="group">
-      <div class="hint">今日任务：按数量生成，或按章节+题号范围自主选题（可跨章节、跨模块）</div>
+      <div class="hint">今日任务：按数量生成，或按题型板块（单选 / 多选 / 判断）选起始题号、截止题号自主选题（可跨板块、跨模块累加）</div>
       <div class="searchrow">
         <input id="planCount" type="number" min="1" placeholder="按数量：今天答 N 题" class="miniinput">
         <button class="btn" id="planBtn" type="button">按数量生成</button>
       </div>
       <div class="searchrow pickrow" style="margin-top:8px">
-        <select id="pickChapter" class="miniinput"></select>
+        <select id="pickType" class="miniinput"></select>
         <input id="pickStart" type="number" min="1" placeholder="起始题号" class="miniinput">
         <input id="pickEnd" type="number" min="1" placeholder="截止题号" class="miniinput">
         <button class="btn" id="addRangeBtn" type="button">加入任务</button>
@@ -909,7 +909,7 @@ async function cloudRead(code){
   } catch (e) { return null; }
 }
 function refreshAfterCloud(){
-  try { renderNotes(); renderFavs(); renderSaves(); renderTask(); fillPickChapters(); updatePickMeta(); cloudMeta(); } catch (e) {}
+  try { renderNotes(); renderFavs(); renderSaves(); renderTask(); fillPickTypes(); updatePickMeta(); cloudMeta(); } catch (e) {}
 }
 function cloudMeta(){
   const c = cloudCfg();
@@ -1006,7 +1006,7 @@ function renderTask(){
   if (!items.length){ box.classList.add('hidden'); return; }
   box.classList.remove('hidden');
   const tally = {};
-  items.forEach(function(q){ tally[q.chapter] = (tally[q.chapter] || 0) + 1; });
+  items.forEach(function(q){ tally[TYPE_NAME[q.type]] = (tally[TYPE_NAME[q.type]] || 0) + 1; });
   const line = document.createElement('div');
   line.className = 'hint';
   line.textContent = Object.keys(tally).map(function(k){ return k + ' ' + tally[k] + ' 题'; }).join(' · ');
@@ -1037,38 +1037,38 @@ function renderTask(){
     box.appendChild(more);
   }
 }
-function chapterQuestions(c){
-  return mod().questions.filter(function(q){ return q.chapter === c; });
+function typeQuestions(tp){
+  return mod().questions.filter(function(q){ return q.type === tp; });
 }
-function fillPickChapters(){
-  const sel = el('pickChapter');
+function fillPickTypes(){
+  const sel = el('pickType');
   const prev = sel.value;
   sel.innerHTML = '';
-  mod().chapters.forEach(function(c){
-    const n = chapterQuestions(c).length;
+  ['single', 'multi', 'judge'].forEach(function(tp){
+    const n = typeQuestions(tp).length;
     const o = document.createElement('option');
-    o.value = c;
-    o.textContent = c + '（' + n + ' 题）';
+    o.value = tp;
+    o.textContent = TYPE_NAME[tp] + '（共 ' + n + ' 题）';
     sel.appendChild(o);
   });
-  if (prev && mod().chapters.indexOf(prev) >= 0) sel.value = prev;
+  if (prev && ['single', 'multi', 'judge'].indexOf(prev) >= 0) sel.value = prev;
   updatePickMeta();
 }
 function updatePickMeta(){
-  const sel = el('pickChapter');
-  const c = sel.value;
-  if (!c){ el('pickMeta').textContent = ''; return; }
-  const qs = chapterQuestions(c);
+  const sel = el('pickType');
+  const tp = sel.value;
+  if (!tp){ el('pickMeta').textContent = ''; return; }
+  const qs = typeQuestions(tp);
   const t = getTask(), hist = getHist();
   const inTask = qs.filter(function(q){ return t.ids.indexOf(q.id) >= 0; }).length;
   const seen = qs.filter(function(q){ return !!hist[q.id]; }).length;
-  el('pickMeta').textContent = '本章共 ' + qs.length + ' 题（题号 1–' + qs.length + '）；已在任务 '
+  el('pickMeta').textContent = '本板块共 ' + qs.length + ' 题（题号 1–' + qs.length + '，按章节顺序排列）；已在任务 '
     + inTask + ' 题，已做过 ' + seen + ' 题。';
 }
 function addRange(){
-  const c = el('pickChapter').value;
-  const qs = chapterQuestions(c);
-  if (!qs.length){ toast('请选择章节'); return; }
+  const tp = el('pickType').value;
+  const qs = typeQuestions(tp);
+  if (!qs.length){ toast('请选择题型板块'); return; }
   let a = parseInt(el('pickStart').value, 10);
   let b = parseInt(el('pickEnd').value, 10);
   if (!a) a = 1;
@@ -1442,7 +1442,7 @@ function selectModule(id){
   setChips(el('moduleChips'), 'module', id);
   buildChapters();
   buildIntro();
-  fillPickChapters();
+  fillPickTypes();
   el('searchInput').value = '';
   doSearch('');
 }
@@ -1669,8 +1669,8 @@ el('planBtn').addEventListener('click', genByCount);
 el('addRangeBtn').addEventListener('click', addRange);
 el('taskStartBtn').addEventListener('click', startTask);
 el('taskClearBtn').addEventListener('click', clearTask);
-el('pickChapter').addEventListener('change', updatePickMeta);
-fillPickChapters();
+el('pickType').addEventListener('change', updatePickMeta);
+fillPickTypes();
 renderTask();
 el('knowBtn').addEventListener('click', function(){ assessStudy(true); });
 el('dontBtn').addEventListener('click', function(){ assessStudy(false); });
