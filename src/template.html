@@ -164,6 +164,14 @@ footer{margin-top:22px;color:var(--muted);font-size:13px}
         <button class="chip" type="button" data-module="history" aria-pressed="false">中国近现代史纲要</button>
       </div>
     </div>
+    <div class="group" id="mockGroup">
+      <div class="hint">模拟测试（马克思主义基本原理）：随机抽 50 道单选 + 15 道多选 + 35 道判断，共 100 题；选中答案后点“下一题”，全部答完点“交卷”统一判分</div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn primary" id="mockStartBtn" type="button">开始模拟测试（100 题）</button>
+        <button class="btn hidden" id="mockResumeBtn" type="button">继续上次测试</button>
+        <span class="hint" id="mockMeta"></span>
+      </div>
+    </div>
     <div class="group" style="margin-top:14px">
       <div class="hint">搜索题目（输入关键字自动列出全部相关题目，点任意一条即可从该题开始练）</div>
       <div class="searchrow">
@@ -289,6 +297,7 @@ footer{margin-top:22px;color:var(--muted);font-size:13px}
       <span class="spacer"></span>
       <button class="btn" id="favBtn" type="button">☆ 收藏</button>
       <button class="btn" id="saveBtn" type="button">存档</button>
+      <button class="btn primary hidden" id="handInBtn" type="button">交卷</button>
       <button class="btn" id="exitBtn" type="button">退出答题</button>
     </div>
     <p class="stem" id="stem"></p>
@@ -409,9 +418,10 @@ function timeText(ts){
   const p = function(n){ return (n < 10 ? '0' : '') + n; };
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
-function saveLast(){ const s = snapshot(); if (s){ writeJSON(LS_LAST, s); cloudPushSoon(); } }
+function saveLast(){ if (examActive) return; const s = snapshot(); if (s){ writeJSON(LS_LAST, s); cloudPushSoon(); } }
 function clearLast(){ try { localStorage.removeItem(LS_LAST); } catch (e) {} cloudPushSoon(); }
 function restore(s){
+  examActive = false; resultIsMock = false;
   pendingNext = false;
   moduleId = s.module || MODULES[0].id;
   chapter = s.chapter || 'all';
@@ -1113,6 +1123,7 @@ function genByCount(){
   toast('已生成 ' + take + ' 题的任务' + (take < n ? '（可选题不足）' : ''));
 }
 function startTask(){
+  examActive = false; resultIsMock = false;
   const t = getTask();
   if (!t.ids.length){ toast('任务为空，请先加入题目'); return; }
   const byId = allById();
@@ -1182,6 +1193,7 @@ function setChips(container, attr, value){
   });
 }
 function build(items){
+  examActive = false; resultIsMock = false;
   pendingNext = false;
   queue = order === 'rand' ? shuffle(items.slice()) : items.slice();
   idx = 0; right = 0; wrong = 0; wrongList = []; responses = new Array(queue.length).fill(null);
@@ -1191,8 +1203,206 @@ function build(items){
   if (!queue.length){ finish(); return; }
   render();
 }
+// ---------------- 模拟测试（马原）：50 单选 + 15 多选 + 35 判断 ----------------
+const LS_MOCK = 'sztiku_mock_v1';
+let examActive = false, examPicked = {}, resultIsMock = false;
+function examSource(){
+  const m = MODULES.filter(function(x){ return x.id === 'mayuan'; })[0];
+  return m ? m.questions : [];
+}
+function saveExamState(){
+  if (!examActive) return;
+  writeJSON(LS_MOCK, { ids: queue.map(function(q){ return q.id; }), picked: examPicked, idx: idx, at: Date.now() });
+}
+function loadMockState(){ return readJSON(LS_MOCK, null); }
+function mockMeta(){
+  const st = loadMockState();
+  const btn = el('mockResumeBtn');
+  if (st && Array.isArray(st.ids) && st.ids.length){
+    const ans = Object.keys(st.picked || {}).filter(function(k){ return st.picked[k]; }).length;
+    el('mockMeta').textContent = '上次模拟测试未交卷：已答 ' + ans + ' / ' + st.ids.length + ' 题（' + timeText(st.at) + '）';
+    btn.classList.remove('hidden');
+  } else {
+    el('mockMeta').textContent = '';
+    btn.classList.add('hidden');
+  }
+}
+function startMock(){
+  const src = examSource();
+  const singles = shuffle(src.filter(function(q){ return q.type === 'single'; })).slice(0, 50);
+  const multis = shuffle(src.filter(function(q){ return q.type === 'multi'; })).slice(0, 15);
+  const judges = shuffle(src.filter(function(q){ return q.type === 'judge'; })).slice(0, 35);
+  const items = singles.concat(multis, judges);
+  if (items.length < 100){ toast('马原题库题量不足，无法生成模拟测试'); return; }
+  moduleId = 'mayuan'; chapter = 'all'; type = 'all';
+  setChips(el('moduleChips'), 'module', 'mayuan');
+  buildChapters(); buildIntro(); fillPickTypes();
+  el('mockGroup').classList.remove('hidden');
+  queue = items; responses = new Array(items.length).fill(null);
+  idx = 0; right = 0; wrong = 0; wrongList = [];
+  examActive = true; examPicked = {}; resultIsMock = false;
+  isTaskSession = false; pendingNext = false; clearTimeout(timer);
+  el('start').classList.add('hidden'); el('result').classList.add('hidden'); el('quiz').classList.remove('hidden');
+  saveExamState();
+  render();
+  toast('模拟测试开始：50 单选 + 15 多选 + 35 判断');
+}
+function resumeMock(){
+  const st = loadMockState();
+  if (!st || !Array.isArray(st.ids) || !st.ids.length){ toast('没有未交卷的模拟测试'); return; }
+  const byId = allById();
+  const items = st.ids.map(function(id){ return byId[id]; }).filter(Boolean);
+  if (items.length !== st.ids.length){
+    toast('模拟测试记录已失效，请重新开始');
+    try { localStorage.removeItem(LS_MOCK); } catch (e) {}
+    mockMeta();
+    return;
+  }
+  moduleId = 'mayuan'; chapter = 'all'; type = 'all';
+  setChips(el('moduleChips'), 'module', 'mayuan');
+  buildChapters(); buildIntro(); fillPickTypes();
+  queue = items; responses = new Array(items.length).fill(null);
+  examPicked = st.picked || {};
+  idx = Math.max(0, Math.min(st.idx || 0, items.length - 1));
+  right = 0; wrong = 0; wrongList = [];
+  examActive = true; resultIsMock = false; isTaskSession = false; pendingNext = false; clearTimeout(timer);
+  el('start').classList.add('hidden'); el('result').classList.add('hidden'); el('quiz').classList.remove('hidden');
+  render();
+}
+function examPickedTextOf(q, p){
+  if (!p) return '未作答';
+  if (q.type === 'judge') return p === '是' ? '是（正确）' : '否（错误）';
+  const map = {};
+  q.options.forEach(function(o){ map[o.k] = o.t; });
+  return p.split('').map(function(k){ return k + '．' + (map[k] || ''); }).join('　');
+}
+function examHighlight(){
+  const q = queue[idx]; if (!q) return;
+  const p = examPicked[q.id] || '';
+  document.querySelectorAll('.opt').forEach(function(b){
+    const on = p.indexOf(b.dataset.k) >= 0;
+    b.classList.toggle('sel', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  const answeredN = queue.filter(function(x){ return examPicked[x.id]; }).length;
+  el('stats').textContent = '已答 ' + answeredN + ' / ' + queue.length;
+  const pct = Math.round(answeredN / queue.length * 100);
+  el('bar').firstElementChild.style.width = pct + '%';
+  el('bar').setAttribute('aria-valuenow', String(pct));
+  el('autoHint').textContent = '模拟测试中：已答 ' + answeredN + ' / ' + queue.length + ' 题；答完点“交卷”统一判分';
+}
+function examPick(k){
+  const q = queue[idx]; if (!q) return;
+  examPicked[q.id] = k;
+  examHighlight();
+  saveExamState();
+}
+function examToggle(k){
+  const q = queue[idx]; if (!q) return;
+  let cur = examPicked[q.id] || '';
+  if (cur.indexOf(k) >= 0) cur = cur.replace(k, '');
+  else cur = (cur + k).split('').sort().join('');
+  if (cur) examPicked[q.id] = cur; else delete examPicked[q.id];
+  examHighlight();
+  saveExamState();
+}
+function renderExam(){
+  const q = queue[idx];
+  if (!q){ handInExam(); return; }
+  el('qtag').textContent = '模拟测试 · ' + q.chapter + ' · ' + TYPE_NAME[q.type];
+  el('qno').textContent = '第 ' + (idx + 1) + ' / ' + queue.length + ' 题';
+  el('stem').textContent = q.stem;
+  updateFavBtn();
+  const ji = el('jumpInput'); ji.max = queue.length; ji.placeholder = '1-' + queue.length;
+  updateTaskBadge();
+  const fb = el('fb'); fb.className = 'fb';
+  el('fbBadge').textContent = ''; el('fbText').textContent = '';
+  hideNote();
+  el('studybox').classList.add('hidden');
+  el('autoHint').textContent = '';
+  el('prevBtn').disabled = (idx === 0);
+  el('nextBtn').textContent = idx === queue.length - 1 ? '交卷' : '下一题';
+  el('handInBtn').classList.remove('hidden');
+  const box = el('opts'); box.innerHTML = '';
+  if (q.type === 'judge'){
+    [['是', '是（正确）'], ['否', '否（错误）']].forEach(function(pair){
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'opt'; b.dataset.k = pair[0];
+      const k = document.createElement('span'); k.className = 'k'; k.textContent = pair[0];
+      const t = document.createElement('span'); t.className = 't'; t.textContent = pair[1];
+      b.appendChild(k); b.appendChild(t);
+      b.addEventListener('click', function(){ examPick(pair[0]); });
+      box.appendChild(b);
+    });
+  } else {
+    q.options.forEach(function(o){
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'opt'; b.dataset.k = o.k;
+      const k = document.createElement('span'); k.className = 'k'; k.textContent = o.k;
+      const t = document.createElement('span'); t.className = 't'; t.textContent = o.t;
+      b.appendChild(k); b.appendChild(t);
+      if (q.type === 'multi') b.addEventListener('click', function(){ examToggle(o.k); });
+      else b.addEventListener('click', function(){ examPick(o.k); });
+      box.appendChild(b);
+    });
+  }
+  examHighlight();
+}
+function handInExam(){
+  if (!examActive) return;
+  const total = queue.length;
+  const unanswered = queue.filter(function(q){ return !examPicked[q.id]; }).length;
+  if (unanswered && !confirm('还有 ' + unanswered + ' 题没有作答，确定交卷吗？')) return;
+  clearTimeout(timer);
+  examActive = false;
+  let rightC = 0;
+  const wrongE = [];
+  const bt = { single: { c: 0, n: 0 }, multi: { c: 0, n: 0 }, judge: { c: 0, n: 0 } };
+  queue.forEach(function(q){
+    bt[q.type].n++;
+    const picked = examPicked[q.id] || '';
+    const ok = picked ? (q.type === 'multi'
+      ? picked.split('').sort().join('') === q.answer.split('').sort().join('')
+      : picked === q.answer) : false;
+    if (ok){ rightC++; bt[q.type].c++; } else { wrongE.push({ q: q, picked: picked }); }
+    if (picked) recordHist(q.id, ok);
+  });
+  right = rightC; wrong = total - rightC; wrongList = wrongE.map(function(x){ return x.q; });
+  try { localStorage.removeItem(LS_MOCK); } catch (e) {}
+  mockMeta();
+  el('handInBtn').classList.add('hidden');
+  el('quiz').classList.add('hidden');
+  el('result').classList.remove('hidden');
+  const acc = Math.round(rightC / total * 100);
+  el('scoreText').textContent = rightC + ' / ' + total;
+  el('scoreSub').textContent = '模拟测试 · 正确率 ' + acc + '%　单选 ' + bt.single.c + '/' + bt.single.n
+    + ' · 多选 ' + bt.multi.c + '/' + bt.multi.n + ' · 判断 ' + bt.judge.c + '/' + bt.judge.n
+    + (unanswered ? '　未作答 ' + unanswered : '');
+  const box = el('wrongs'); box.innerHTML = '';
+  if (!wrongE.length){
+    box.innerHTML = '<div class="hint">全部答对，满分！</div>';
+  } else {
+    wrongE.forEach(function(w){
+      const q = w.q;
+      const d = document.createElement('div'); d.className = 'wrong';
+      const qd = document.createElement('div'); qd.className = 'q';
+      qd.textContent = '模拟测试 · ' + q.chapter + ' · ' + TYPE_NAME[q.type] + '　' + q.stem;
+      const ad = document.createElement('div'); ad.className = 'a';
+      ad.textContent = '你的答案：' + examPickedTextOf(q, w.picked) + '　｜　正确答案：' + answerText(q);
+      d.appendChild(qd); d.appendChild(ad);
+      box.appendChild(d);
+    });
+  }
+  el('counter').textContent = '';
+  el('bar').firstElementChild.style.width = '100%';
+  resultIsMock = true;
+  renderNotes(); renderFavs(); renderSaves(); renderTask();
+  cloudPushSoon();
+}
+
 function render(){
   clearTimeout(timer);
+  if (examActive){ renderExam(); return; }
   const q = queue[idx];
   if (!q){ finish(); return; }
   const resp = responses[idx];
@@ -1208,6 +1418,7 @@ function render(){
   updateTaskBadge();
   const fb = el('fb'); fb.className = 'fb';
   el('fbBadge').textContent = ''; el('fbText').textContent = '';
+  el('handInBtn').classList.add('hidden');
   hideNote();
   el('autoHint').textContent = '';
   el('prevBtn').disabled = (idx === 0);
@@ -1355,6 +1566,10 @@ function submitMulti(){
 function next(){
   clearTimeout(timer);
   pendingNext = false;
+  if (examActive){
+    if (idx >= queue.length - 1){ handInExam(); return; }
+    idx++; saveExamState(); render(); return;
+  }
   if (idx >= queue.length - 1){ finish(); return; }
   idx++; render();
   saveLast();
@@ -1362,6 +1577,10 @@ function next(){
 function prev(){
   clearTimeout(timer);
   pendingNext = false;
+  if (examActive){
+    if (idx > 0){ idx--; saveExamState(); render(); }
+    return;
+  }
   if (idx > 0){ idx--; render(); }
   saveLast();
 }
@@ -1375,6 +1594,7 @@ function jumpTo(){
   pendingNext = false;
   idx = n - 1;
   render();
+  if (examActive) saveExamState();
   el('jumpInput').value = '';
   saveLast();
 }
@@ -1443,6 +1663,7 @@ function selectModule(id){
   buildChapters();
   buildIntro();
   fillPickTypes();
+  el('mockGroup').classList.toggle('hidden', id !== 'mayuan');
   el('searchInput').value = '';
   doSearch('');
 }
@@ -1646,8 +1867,12 @@ el('resumeNo').addEventListener('click', function(){
   isTaskSession = false;
   build(pool());
 });
-el('againBtn').addEventListener('click', function(){ isTaskSession = false; updateTaskBadge(); build(pool()); });
+el('againBtn').addEventListener('click', function(){
+  if (resultIsMock){ resultIsMock = false; startMock(); return; }
+  isTaskSession = false; updateTaskBadge(); build(pool());
+});
 el('homeBtn').addEventListener('click', function(){
+  resultIsMock = false;
   isTaskSession = false;
   updateTaskBadge();
   renderTask();
@@ -1658,6 +1883,7 @@ el('homeBtn').addEventListener('click', function(){
   el('bar').firstElementChild.style.width = '0';
   renderNotes();
   renderFavs();
+  mockMeta();
 });
 el('wrongBtn').addEventListener('click', function(){ if (wrongList.length){ isTaskSession = false; updateTaskBadge(); build(wrongList.slice()); } });
 el('prevBtn').addEventListener('click', prev);
@@ -1702,6 +1928,10 @@ el('notesImportFile').addEventListener('change', function(e){
 renderNotes();
 renderFavs();
 cloudMeta();
+mockMeta();
+el('mockStartBtn').addEventListener('click', startMock);
+el('mockResumeBtn').addEventListener('click', resumeMock);
+el('handInBtn').addEventListener('click', handInExam);
 el('favBtn').addEventListener('click', toggleFav);
 el('favPracticeBtn').addEventListener('click', practiceFavs);
 el('favClearBtn').addEventListener('click', clearFavs);
@@ -1712,6 +1942,18 @@ el('cloudOffBtn').addEventListener('click', cloudDisconnect);
 if (cloudCfg() && cloudCfg().code){ setTimeout(function(){ cloudSync(true); }, 1500); }
 el('saveBtn').addEventListener('click', saveArchive);
 el('exitBtn').addEventListener('click', function(){
+  if (examActive){
+    clearTimeout(timer);
+    saveExamState();
+    el('quiz').classList.add('hidden');
+    el('result').classList.add('hidden');
+    el('start').classList.remove('hidden');
+    el('counter').textContent = '';
+    el('bar').firstElementChild.style.width = '0';
+    renderSaves(); renderNotes(); renderFavs(); updateFavBtn(); mockMeta();
+    toast('模拟测试进度已保存，可点“继续上次测试”');
+    return;
+  }
   saveLast();
   clearTimeout(timer);
   el('quiz').classList.add('hidden');
@@ -1726,6 +1968,7 @@ el('exitBtn').addEventListener('click', function(){
   toast('已保存进度，下次可继续');
 });
 el('nextBtn').addEventListener('click', function(){
+  if (examActive){ next(); return; }
   const q = queue[idx];
   if (q && q.type === 'multi' && !answered){ submitMulti(); return; }
   next();
@@ -1752,6 +1995,19 @@ document.addEventListener('keydown', function(e){
     return;
   }
   const q = queue[idx]; if (!q) return;
+  if (examActive){
+    if (e.key >= '1' && e.key <= '4'){
+      if (q.type === 'judge'){
+        if (e.key === '1') examPick('是');
+        else if (e.key === '2') examPick('否');
+      } else {
+        const k = 'ABCD'[Number(e.key) - 1];
+        if (q.type === 'multi') examToggle(k); else examPick(k);
+      }
+    } else if (e.key === 'ArrowLeft'){ e.preventDefault(); prev(); }
+    else if (e.key === 'ArrowRight' || e.key === 'Enter'){ e.preventDefault(); next(); }
+    return;
+  }
   if (mode === 'study'){
     if (!answered && (e.key === '1' || e.key === '2')){ assessStudy(e.key === '1'); return; }
     if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); if (answered) next(); }
